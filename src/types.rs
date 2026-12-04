@@ -24,25 +24,26 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-use std::collections::HashMap;
-
 pub type Kmer = u64;
 
 // use 3 bits per nucleotide to allow for a special end marker (0b100).
 pub const NUM_BITS_PER_NUC: usize = 3;
 pub const END_MARKER: u8 = 0b100;
+pub const INVALID_BASE: u8 = 0xFF;
 
 /**
- * A lookup table to convert a byte to a 2-bit sequence.
- * Adopted from https://github.com/bluenote-1577/sylph/blob/main/src/types.rs
- * 
- * A/a -> 0
- * C/c -> 1
- * G/g -> 2
- * T/t -> 3, U/u -> 3
+- A lookup table to convert a byte to a 3-bit nucleotide code.
+- Adopted from https://github.com/bluenote-1577/sylph/blob/main/src/types.rs
+ *
+- A/a -> 0
+- C/c -> 1
+- G/g -> 2
+- T/t/U/u -> 3
+- $ -> 4 (END_MARKER)
+- Any other byte -> INVALID_BASE (0xFF)
  */
 pub const BYTE_TO_SEQ: [u8; 256] = {
-    let mut arr = [0u8; 256];
+    let mut arr = [INVALID_BASE; 256];
 
     arr[b'A' as usize] = 0;
     arr[b'C' as usize] = 1;
@@ -57,8 +58,6 @@ pub const BYTE_TO_SEQ: [u8; 256] = {
     arr[b'u' as usize] = 3;
 
     arr[b'$' as usize] = END_MARKER; // special end marker, 0b100.
-
-    // [TODO] Handle other non-canonical bases if needed.
 
     arr
 };

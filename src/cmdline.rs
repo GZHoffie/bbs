@@ -6,16 +6,16 @@ pub struct Cli {
     #[clap(multiple=true, help_heading = "INPUT", help = "Clustered read files.")]
     pub files: Vec<String>,
 
-    #[clap(short='k', default_value_t = 4, help_heading = "ALGORITHM", help ="Minimum value of k for de Bruijn graph construction.")]
+    #[clap(short='k', default_value_t = 4, help_heading = "ALGORITHM", help = "Minimum value of k (state length; graph transitions use (k+1)-mers). Must be in 1..=62.")]
     pub k_min: u8,
 
-    #[clap(short='K', default_value_t = 62, help_heading = "ALGORITHM", help ="Maximum value of k for de Bruijn graph construction.")]
+    #[clap(short='K', default_value_t = 62, help_heading = "ALGORITHM", help = "Maximum value of k (state length; graph transitions use (k+1)-mers). Must be in 1..=62.")]
     pub k_max: u8,
 
-    #[clap(short, default_value_t = 1.0, help_heading = "ALGORITHM", help ="Value of alpha for smoothing.")]
+    #[clap(short, default_value_t = 1.0, help_heading = "ALGORITHM", help = "Value of alpha for smoothing.")]
     pub alpha: f64,
 
-    #[clap(short, default_value_t = 20, help_heading = "ALGORITHM", help ="Beam width used in beam search.")]
+    #[clap(short, default_value_t = 20, help_heading = "ALGORITHM", help = "Beam width used in beam search.")]
     pub beam_width: u8,
 
     #[clap(short='S', help_heading = "ALGORITHM", help = "Use single-sided de Bruijn graph. If not set, a double-sided de Bruijn graph will be used.")]
@@ -41,4 +41,43 @@ pub struct Cli {
 
     #[clap(short='t', help_heading = "ALGORITHM", help = "Number of threads for parallel cluster processing. Defaults to the number of logical CPUs.")]
     pub threads: Option<usize>,
+}
+
+impl Cli {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.files.is_empty() {
+            return Err("At least one input file must be provided.".to_string());
+        }
+        if self.k_min == 0 || self.k_min > 62 {
+            return Err(format!("k_min (-k) must be between 1 and 62, got {}.", self.k_min));
+        }
+        if self.k_max == 0 || self.k_max > 62 {
+            return Err(format!("k_max (-K) must be between 1 and 62, got {}.", self.k_max));
+        }
+        if self.k_min > self.k_max {
+            return Err(format!(
+                "k_min (-k={}) cannot be greater than k_max (-K={}).",
+                self.k_min, self.k_max
+            ));
+        }
+        if self.beam_width == 0 {
+            return Err("Beam width (-b) must be at least 1.".to_string());
+        }
+        if self.length == 0 {
+            return Err("Target sequence length (-l) must be at least 1.".to_string());
+        }
+        if !self.alpha.is_finite() || self.alpha < 0.0 {
+            return Err(format!("Smoothing alpha (-a) must be a finite non-negative number, got {}.", self.alpha));
+        }
+        if let Some(0) = self.threads {
+            return Err("Number of threads (-t) must be at least 1.".to_string());
+        }
+        if self.format != "microsoft" && self.format != "dna_storage_toolkit" {
+            return Err(format!(
+                "Unsupported input format '{}'. Expected 'microsoft' or 'dna_storage_toolkit'.",
+                self.format
+            ));
+        }
+        Ok(())
+    }
 }
