@@ -2,6 +2,7 @@
 name = "bbs"
 version = "0.2.0"
 edition = "2024"
+rust-version = "1.88"
 
 [dependencies]
 clap = { version = "3", features = ["derive"] }

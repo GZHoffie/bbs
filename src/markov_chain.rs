@@ -463,23 +463,9 @@ impl KMarkovChain {
             let (bwd_scores, bwd_complete) =
                 self.beam_search(chosen_k, &profile, target_length, false);
             match (fwd_complete, bwd_complete) {
-                (true, true) => {
-                    let mut merged = fwd_scores;
-                    for (sequence, score) in bwd_scores {
-                        merged
-                            .entry(sequence)
-                            .and_modify(|current_score| {
-                                if score > *current_score {
-                                    *current_score = score;
-                                }
-                            })
-                            .or_insert(score);
-                    }
-                    (merged, true)
-                }
                 (true, false) => (fwd_scores, true),
                 (false, true) => (bwd_scores, true),
-                (false, false) => {
+                (both_complete, _) => {
                     let mut merged = fwd_scores;
                     for (sequence, score) in bwd_scores {
                         merged
@@ -491,7 +477,7 @@ impl KMarkovChain {
                             })
                             .or_insert(score);
                     }
-                    (merged, false)
+                    (merged, both_complete)
                 }
             }
         } else {

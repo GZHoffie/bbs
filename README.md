@@ -19,7 +19,7 @@ chmod +x bbs
 
 ### Build from source
 
-Alternatively, build BBS from source. Install [Rust](https://rust-lang.org/tools/install/), then clone and build with Cargo (release builds enable fat LTO and single codegen unit optimization):
+Alternatively, build BBS from source. Install [Rust](https://rust-lang.org/tools/install/) (**1.88+**), then clone and build with Cargo (release builds enable fat LTO and single codegen unit optimization):
 
 ```bash
 git clone [https://github.com/GZHoffie/bbs.git](https://github.com/GZHoffie/bbs.git)
@@ -37,7 +37,7 @@ bbs -h
 
 ## Quick start
 
-BBS currently supports two input formats:
+BBS currently supports two input formats (matched case-insensitively):
 
 - `microsoft` (default): cluster blocks delimited by a separator line (e.g., `===`), as used in the [Microsoft Clustered Nanopore Reads (CNR) dataset](https://github.com/microsoft/clustered-nanopore-reads-dataset).
 - `dna_storage_toolkit`: cluster count header followed by per-cluster read counts and `sequence,qscore` lines.
@@ -79,7 +79,7 @@ read_id,reconstruction_result,k,path_weight,confidence
 - `read_id`: 1-based cluster index. Empty clusters emit an empty row (`<read_id>,,0,0.0000,0.000000`) so subsequent IDs remain aligned with input clusters.
 - `reconstruction_result`: Reconstructed consensus sequence.
 - `k`: Transition $(k+1)$-mer length actually used in the graph (one greater than the state length selected between `-k` and `-K`).
-- `path_weight`: Log2 transition score of the best path.
+- `path_weight`: $\log_2$ transition score of the best path.
 - `confidence`: Softmax confidence score in $[0, 1]$. Reported as `0.0` if reconstruction fails or no path reaches both ends of the target length.
 
 ## Parameters
@@ -89,11 +89,11 @@ read_id,reconstruction_result,k,path_weight,confidence
 | `<FILES>...` | *(required)* | One or more clustered read input files. |
 | `-l <LENGTH>` | `100` | Target length of the reconstructed sequences (must be $\ge 1$). |
 | `-o <PATH>` | `stdout` | Write verbose CSV output to `<PATH>` instead of plain sequences to `stdout`. |
-| `--format <FMT>` | `microsoft` | Input format: `microsoft` or `dna_storage_toolkit`. |
+| `--format <FMT>` | `microsoft` | Input format (case-insensitive): `microsoft` or `dna_storage_toolkit`. |
 | `-s <SEP>` | `===` | Cluster boundary separator prefix for `microsoft` format. |
 | `-k <K_MIN>` | `4` | Minimum state length $k$ in `1..=62` (graph transitions use $(k+1)$-mers). |
 | `-K <K_MAX>` | `62` | Maximum state length $k$ in `1..=62` (must be $\ge$ `-k`). |
-| `--k-pass-ratio <R>` | `0.9` | Fraction of eligible reads required to have unique $k$-mers during $k$ selection, in `(0.0, 1.0]`. Use `1.0` to require all eligible reads. |
+| `--k-pass-ratio <R>` | `0.9` | Fraction of eligible reads required to have unique $k$-mers during $k$ selection, in `(0.0, 1.0]`. Use `1.0` to require all eligible reads. At `0.9`, clusters with fewer than 10 eligible reads still require all reads to pass. |
 | `-b <WIDTH>` | `20` | Beam width used in beam search (must be $\ge 1$). |
 | `-a <ALPHA>` | `1.0` | Laplace smoothing pseudo-count ($\ge 0.0$). |
 | `-S` | `false` | Use single-sided beam search instead of bidirectional search. |
@@ -105,10 +105,11 @@ Run `bbs -h` for the full CLI reference.
 
 ## Behavior & Robustness Notes
 
-- **Deterministic results:** Score ties during beam search and consensus selection are broken deterministically so repeated runs on identical input produce identical output.
+- **Deterministic results:** Score ties during beam search and consensus selection are broken deterministically, producing byte-identical output across repeated runs and different thread counts (`-t`).
 - **Non-canonical bases:** Unknown characters (such as `N`) are skipped per $k$-mer window rather than being mapped to `A`.
 - **Noisy / short reads:** Reads shorter than the current $k$ are skipped during $k$ selection, and `--k-pass-ratio` (default `0.9`) prevents a single repetitive junk read from inflating $k$ across the cluster.
-- **Parser validation:** Invalid CLI arguments, missing files, or malformed/truncated inputs exit cleanly with file and line diagnostics instead of panicking.
+- **Incomplete reconstructions:** Paths that do not reach both ends of the target length are reported with `confidence = 0.0` in CSV mode and emit a warning on `stderr` in plain `stdout` mode.
+- **I/O & parser safety:** Invalid CLI arguments, missing files, truncated files, or malformed headers (including huge read counts) exit cleanly with file and line diagnostics instead of panicking. Closed `stdout` pipes (e.g., piping to `head`) terminate cleanly without hanging.
 
 ## Development & Testing
 

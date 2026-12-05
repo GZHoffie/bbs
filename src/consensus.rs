@@ -96,7 +96,7 @@ pub fn consensus(args: Cli) -> Result<(), String> {
         }
     }
 
-    if let Some(ref mut w) = csv_writer {
+    if let Some(w) = &mut csv_writer {
         w.flush()
             .map_err(|e| format!("Failed to flush output file: {}", e))?;
     }
@@ -157,6 +157,7 @@ fn run_pipeline(
         .collect();
 
     drop(result_tx);
+    drop(work_rx);
 
     let reader = thread::spawn(move || -> Result<(), String> {
         for (idx, item) in clusters.enumerate() {
@@ -187,6 +188,13 @@ fn run_pipeline(
                             *read_id, seq, k, weight, confidence
                         )
                     } else {
+                        if confidence == 0.0 {
+                            let _ = writeln!(
+                                io::stderr(),
+                                "Warning: cluster {} did not reach both ends (confidence 0.0); output may be partial or empty.",
+                                *read_id
+                            );
+                        }
                         writeln!(stdout_writer, "{}", seq)
                     }
                 }
@@ -347,7 +355,7 @@ impl Iterator for ToolkitClusterIter {
             }
         };
 
-        let mut reads = Vec::with_capacity(n_reads);
+        let mut reads = Vec::new();
         while reads.len() < n_reads {
             match self.lines.next() {
                 None => {

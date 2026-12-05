@@ -306,20 +306,3 @@ pub fn qual_to_kmer_vec(qual: &str, k: usize) -> Vec<f64> {
     kmer_vec
 }
 
-pub fn kmer_to_index(kmer: &str) -> u64 {
-    let mut res: u64 = 0;
-    for b in kmer.bytes() {
-        let nuc = BYTE_TO_SEQ[b as usize] as u64;
-        res = (res << 2) | nuc;
-    }
-    res
-}
-
-pub fn index_to_kmer(kmer: u64, k: usize) -> String {
-    let mut kmer_str = String::new();
-    for i in (0..k).rev() {
-        let nuc = (kmer >> (i * 2)) & 3;
-        kmer_str.push(SEQ_TO_BYTE[nuc as usize] as char);
-    }
-    kmer_str
-}

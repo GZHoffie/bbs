@@ -31,17 +31,15 @@ pub const NUM_BITS_PER_NUC: usize = 3;
 pub const END_MARKER: u8 = 0b100;
 pub const INVALID_BASE: u8 = 0xFF;
 
-/**
-- A lookup table to convert a byte to a 3-bit nucleotide code.
-- Adopted from https://github.com/bluenote-1577/sylph/blob/main/src/types.rs
- *
-- A/a -> 0
-- C/c -> 1
-- G/g -> 2
-- T/t/U/u -> 3
-- $ -> 4 (END_MARKER)
-- Any other byte -> INVALID_BASE (0xFF)
- */
+/// A lookup table to convert a byte to a 3-bit nucleotide code.
+/// Adopted from https://github.com/bluenote-1577/sylph/blob/main/src/types.rs
+///
+/// * A/a -> 0
+/// * C/c -> 1
+/// * G/g -> 2
+/// * T/t/U/u -> 3
+/// * $ -> 4 (END_MARKER)
+/// * Any other byte -> INVALID_BASE (0xFF)
 pub const BYTE_TO_SEQ: [u8; 256] = {
     let mut arr = [INVALID_BASE; 256];
 

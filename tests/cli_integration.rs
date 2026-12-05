@@ -1,7 +1,9 @@
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -200,6 +202,102 @@ fn truncated_toolkit_file_reports_line_error_without_panicking() {
     assert!(
         stderr.contains("Unexpected end of file"),
         "expected EOF message with file:line, got: {}",
+        stderr
+    );
+}
+
+#[test]
+fn closed_pipe_exits_without_hanging() {
+    // 1,000 clusters of 80 nt (~81 KB stdout) exceeds OS pipe buffers on both Windows and Linux,
+    // ensuring BrokenPipe is triggered when the consumer closes stdout after 1 line.
+    let seq = "ACGTCTGAAGCTTAGCGATCGTAGCTAACCGTTAGCGATCACGTCTGAAGCTTAGCGATCGTAGCTAACCGTTAGCGATC";
+    let mut content = String::new();
+    for _ in 0..1000 {
+        content.push_str(&format!("===\n{seq}\n"));
+    }
+    let input = TempFile::new("pipe.txt", &content);
+
+    let mut child = Command::new(bbs_bin())
+        .args([input.path_str(), "-l", "80", "-t", "1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to spawn bbs");
+
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let mut reader = BufReader::new(stdout);
+    let mut first_line = String::new();
+    reader
+        .read_line(&mut first_line)
+        .expect("failed to read first line");
+    assert_eq!(first_line.trim(), seq);
+    drop(reader);
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("failed to poll child") {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("bbs hung after stdout pipe was closed");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+
+    assert!(
+        status.success(),
+        "expected clean exit on closed pipe, got {:?}",
+        status
+    );
+}
+
+#[test]
+fn format_flag_is_case_insensitive() {
+    let seq = "ACGTCTGAAGCTTAGCGATCGTAGCTAACC";
+    let input = TempFile::new("upper_fmt.txt", &format!("===\n{seq}\n{seq}\n"));
+
+    let output = Command::new(bbs_bin())
+        .args([input.path_str(), "--format", "Microsoft", "-l", "30"])
+        .output()
+        .expect("failed to execute bbs");
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), seq);
+}
+
+#[test]
+fn huge_read_count_in_toolkit_does_not_panic() {
+    let input = TempFile::new("huge_count.txt", "1\n999999999999999999\nACGTACGT,IIIIIIII\n");
+    let output = Command::new(bbs_bin())
+        .args([input.path_str(), "--format", "dna_storage_toolkit", "-l", "8"])
+        .output()
+        .expect("failed to execute bbs");
+
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked at"), "panicked: {}", stderr);
+    assert!(!stderr.contains("capacity overflow"), "overflowed: {}", stderr);
+}
+
+#[test]
+fn plain_output_warns_on_stderr_when_confidence_is_zero() {
+    let seq = "ACGTCTGAAGCTTAGCGATCGTAGCTAACCGTTAGCGATC";
+    let input = TempFile::new("short_len.txt", &format!("===\n{seq}\n{seq}\n"));
+
+    let output = Command::new(bbs_bin())
+        .args([input.path_str(), "-l", "15"])
+        .output()
+        .expect("failed to execute bbs");
+    assert!(output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("did not reach both ends"),
+        "expected stderr warning, got: {}",
         stderr
     );
 }
