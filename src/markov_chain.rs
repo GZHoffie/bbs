@@ -32,6 +32,12 @@ pub struct KMarkovChain {
 
     // Debug mode
     pub debug: bool,
+
+    // Fraction of eligible reads required to have unique k-mers in select_k, in (0.0, 1.0]
+    pub k_pass_ratio: f64,
+
+    // Softmax temperature (natural-log scale) for confidence scoring
+    pub confidence_temp: f64,
 }
 
 impl KMarkovChain {
@@ -50,10 +56,22 @@ impl KMarkovChain {
             alpha,
             double_sided,
             debug,
+            k_pass_ratio: 0.9,
+            confidence_temp: std::f64::consts::LN_2,
         }
     }
 
-    /// Select k such that k-mers in each eligible read are unique.
+    pub fn with_k_pass_ratio(mut self, ratio: f64) -> Self {
+        self.k_pass_ratio = ratio;
+        self
+    }
+
+    pub fn with_confidence_temp(mut self, temp: f64) -> Self {
+        self.confidence_temp = temp;
+        self
+    }
+
+    /// Select k such that k-mers in at least `k_pass_ratio` of eligible reads are unique.
     /// Reads shorter than k (or with no valid k-mers) are skipped so a single
     /// tiny/corrupted read does not force k all the way to k_max.
     fn select_k(&self, reads_vec: &[String]) -> usize {
@@ -96,7 +114,15 @@ impl KMarkovChain {
                 }
             }
 
-            if eligible_count == 0 || passed_count == eligible_count {
+            if eligible_count == 0 {
+                break;
+            }
+            let pass_fraction_met = if self.k_pass_ratio >= 1.0 {
+                passed_count == eligible_count
+            } else {
+                (passed_count as f64) / (eligible_count as f64) + 1e-12 >= self.k_pass_ratio
+            };
+            if pass_fraction_met {
                 break;
             }
             k += 1;
@@ -381,7 +407,8 @@ impl KMarkovChain {
         }
 
         if forward {
-            let mut sequence = String::with_capacity(kmer_vec[0].to_string().len() + kmer_vec.len() - 1);
+            let mut sequence =
+                String::with_capacity(kmer_vec[0].to_string().len() + kmer_vec.len() - 1);
             sequence.push_str(&kmer_vec[0].to_string());
             for kmer in &kmer_vec[1..] {
                 let base = kmer.last_nuc_as_u64();
@@ -472,11 +499,13 @@ impl KMarkovChain {
         let confidence = if !reached_both_ends || seq.is_empty() {
             0.0
         } else {
-            // Note: path scores are in log2 while softmax uses exp(), which is equivalent
-            // to natural-log softmax with temperature T = ln(2) ~= 0.693.
+            // Path scores are in log2. Multiplying by ln(2) converts to natural log,
+            // and dividing by confidence_temp applies softmax temperature T.
+            // When confidence_temp == ln(2), scale == 1.0 (exact original behavior).
+            let scale = std::f64::consts::LN_2 / self.confidence_temp;
             let exp_sum: f64 = joint_scores
                 .values()
-                .map(|&score| (score - best_score).exp())
+                .map(|&score| ((score - best_score) * scale).exp())
                 .sum();
             if exp_sum == 0.0 || !exp_sum.is_finite() {
                 0.0

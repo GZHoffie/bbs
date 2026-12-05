@@ -90,4 +90,53 @@ mod tests {
             assert_eq!(kmc.find_consensus(20, &reads), first);
         }
     }
+
+    #[test]
+    fn test_fractional_select_k_resists_repetitive_junk_read() {
+        let truth = "ACGTCTGAAGCTTAGCGATCGTAGCTAACCGTTAGCGATC".to_string();
+        let mut reads = vec![truth.clone(); 9];
+        // One junk read consisting purely of repeats.
+        reads.push("A".repeat(truth.len()));
+
+        let strict_kmc = crate::markov_chain::KMarkovChain::new(4, 62, 20, 1.0, true, false)
+            .with_k_pass_ratio(1.0);
+        let robust_kmc = crate::markov_chain::KMarkovChain::new(4, 62, 20, 1.0, true, false)
+            .with_k_pass_ratio(0.9);
+
+        let (_strict_seq, strict_k, _, _) = strict_kmc.find_consensus(truth.len(), &reads);
+        let (robust_seq, robust_k, _, robust_conf) = robust_kmc.find_consensus(truth.len(), &reads);
+
+        assert_eq!(robust_seq, truth);
+        assert!(robust_conf > 0.5);
+        assert!(
+            robust_k < strict_k,
+            "Expected robust k ({}) < strict k ({})",
+            robust_k,
+            strict_k
+        );
+    }
+
+    #[test]
+    fn test_confidence_temperature_scaling() {
+        // 3 copies of r1 vs 1 copy of r2 creates competing paths with unequal scores.
+        let r1 = "ACGTCTGAAGCTTAGCGATC".to_string();
+        let r2 = "ACGTCTGAACCTTAGCGATC".to_string();
+        let reads = vec![r1.clone(), r1.clone(), r1, r2];
+
+        let sharp = crate::markov_chain::KMarkovChain::new(4, 62, 20, 1.0, true, false)
+            .with_confidence_temp(0.2);
+        let soft = crate::markov_chain::KMarkovChain::new(4, 62, 20, 1.0, true, false)
+            .with_confidence_temp(2.0);
+
+        let (seq_sharp, _, _, conf_sharp) = sharp.find_consensus(20, &reads);
+        let (seq_soft, _, _, conf_soft) = soft.find_consensus(20, &reads);
+
+        assert_eq!(seq_sharp, seq_soft);
+        assert!(
+            conf_sharp > conf_soft,
+            "Lower temperature should yield higher confidence ({} vs {})",
+            conf_sharp,
+            conf_soft
+        );
+    }
 }

@@ -14,14 +14,18 @@ pub fn consensus(args: Cli) -> Result<(), String> {
             .unwrap_or(1)
     });
 
-    let kmc = Arc::new(KMarkovChain::new(
-        args.k_min as usize,
-        args.k_max as usize,
-        args.beam_width as usize,
-        args.alpha,
-        !args.single_sided,
-        args.debug,
-    ));
+    let kmc = Arc::new(
+        KMarkovChain::new(
+            args.k_min as usize,
+            args.k_max as usize,
+            args.beam_width as usize,
+            args.alpha,
+            !args.single_sided,
+            args.debug,
+        )
+        .with_k_pass_ratio(args.k_pass_ratio)
+        .with_confidence_temp(args.confidence_temp),
+    );
 
     // Create output writer once across all input files so later files do not overwrite earlier ones.
     let mut csv_writer = match &args.output_path {

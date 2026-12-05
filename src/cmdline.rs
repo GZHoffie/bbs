@@ -41,6 +41,12 @@ pub struct Cli {
 
     #[clap(short='t', help_heading = "ALGORITHM", help = "Number of threads for parallel cluster processing. Defaults to the number of logical CPUs.")]
     pub threads: Option<usize>,
+
+    #[clap(long = "k-pass-ratio", default_value_t = 0.9, help_heading = "ALGORITHM", help = "Fraction of eligible reads that must have unique k-mers when selecting k, in (0.0, 1.0]. Use 1.0 to require all reads.")]
+    pub k_pass_ratio: f64,
+
+    #[clap(long = "confidence-temp", default_value_t = std::f64::consts::LN_2, help_heading = "ALGORITHM", help = "Softmax temperature (natural-log scale) for confidence scoring. Defaults to ln(2) ~= 0.693147, matching exp() over log2 weights.")]
+    pub confidence_temp: f64,
 }
 
 impl Cli {
@@ -76,6 +82,19 @@ impl Cli {
             return Err(format!(
                 "Unsupported input format '{}'. Expected 'microsoft' or 'dna_storage_toolkit'.",
                 self.format
+            ));
+        }
+
+        if !self.k_pass_ratio.is_finite() || self.k_pass_ratio <= 0.0 || self.k_pass_ratio > 1.0 {
+            return Err(format!(
+                "k-pass-ratio (--k-pass-ratio) must be in (0.0, 1.0], got {}.",
+                self.k_pass_ratio
+            ));
+        }
+        if !self.confidence_temp.is_finite() || self.confidence_temp <= 0.0 {
+            return Err(format!(
+                "Confidence temperature (--confidence-temp) must be a finite positive number, got {}.",
+                self.confidence_temp
             ));
         }
         Ok(())
