@@ -13,7 +13,7 @@
 Download the prebuilt executable from the latest release and make it executable:
 
 ```bash
-wget [https://github.com/GZHoffie/bbs/releases/download/v0.2.0/bbs](https://github.com/GZHoffie/bbs/releases/download/v0.2.0/bbs)
+wget https://github.com/GZHoffie/bbs/releases/download/v0.2.0/bbs
 chmod +x bbs
 ```
 
@@ -22,7 +22,7 @@ chmod +x bbs
 Alternatively, build BBS from source. Install [Rust](https://rust-lang.org/tools/install/) (**1.88+**), then clone and build with Cargo (release builds enable fat LTO and single codegen unit optimization):
 
 ```bash
-git clone [https://github.com/GZHoffie/bbs.git](https://github.com/GZHoffie/bbs.git)
+git clone https://github.com/GZHoffie/bbs.git
 cd bbs
 
 # Install into ~/.cargo/bin (or build locally with `cargo build --release`)
@@ -46,7 +46,7 @@ BBS currently supports two input formats (matched case-insensitively):
 
 ```bash
 # Download the Microsoft CNR dataset
-git clone [https://github.com/microsoft/clustered-nanopore-reads-dataset.git](https://github.com/microsoft/clustered-nanopore-reads-dataset.git)
+git clone https://github.com/microsoft/clustered-nanopore-reads-dataset.git
 
 # Output reconstructed sequences directly to stdout
 # Usage: bbs <input_clusters...> -l <target_length> > <output_file>
