@@ -62,7 +62,7 @@ impl KMarkovChain {
             alpha,
             double_sided,
             debug,
-            k_pass_ratio: 0.9,
+            k_pass_ratio: 1.0,
             confidence_temp: std::f64::consts::LN_2,
         }
     }
@@ -328,8 +328,12 @@ impl KMarkovChain {
         let init_kmer = KMer::from_str(k, &"$".repeat(k));
         let goal_kmer = init_kmer;
 
-        let total_steps = target_length + k;
-        let mut arena: Vec<BeamNode> = Vec::with_capacity(self.b * total_steps + 1);
+        let total_steps = target_length.saturating_add(k);
+        let initial_cap = self
+            .b
+            .saturating_mul(total_steps.min(10_000))
+            .saturating_add(1);
+        let mut arena: Vec<BeamNode> = Vec::with_capacity(initial_cap);
         arena.push(BeamNode {
             kmer: init_kmer,
             parent: None,

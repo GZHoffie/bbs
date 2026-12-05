@@ -93,7 +93,7 @@ read_id,reconstruction_result,k,path_weight,confidence
 | `-s <SEP>` | `===` | Cluster boundary separator prefix for `microsoft` format. |
 | `-k <K_MIN>` | `4` | Minimum state length $k$ in `1..=62` (graph transitions use $(k+1)$-mers). |
 | `-K <K_MAX>` | `62` | Maximum state length $k$ in `1..=62` (must be $\ge$ `-k`). |
-| `--k-pass-ratio <R>` | `0.9` | Fraction of eligible reads required to have unique $k$-mers during $k$ selection, in `(0.0, 1.0]`. Use `1.0` to require all eligible reads. At `0.9`, clusters with fewer than 10 eligible reads still require all reads to pass. |
+| `--k-pass-ratio <R>` | `1.0` | Fraction of eligible reads required to have unique $k$-mers during $k$ selection, in `(0.0, 1.0]`. Use `1.0` to require all eligible reads. At `0.9`, clusters with fewer than 10 eligible reads still require all reads to pass. |
 | `-b <WIDTH>` | `20` | Beam width used in beam search (must be $\ge 1$). |
 | `-a <ALPHA>` | `1.0` | Laplace smoothing pseudo-count ($\ge 0.0$). |
 | `-S` | `false` | Use single-sided beam search instead of bidirectional search. |
@@ -107,7 +107,7 @@ Run `bbs -h` for the full CLI reference.
 
 - **Deterministic results:** Score ties during beam search and consensus selection are broken deterministically, producing byte-identical output across repeated runs and different thread counts (`-t`).
 - **Non-canonical bases:** Unknown characters (such as `N`) are skipped per $k$-mer window rather than being mapped to `A`.
-- **Noisy / short reads:** Reads shorter than the current $k$ are skipped during $k$ selection, and `--k-pass-ratio` (default `0.9`) prevents a single repetitive junk read from inflating $k$ across the cluster.
+- **Noisy / short reads:** Reads shorter than the current $k$ are skipped during $k$ selection, and `--k-pass-ratio` (default `1.0`) prevents a single repetitive junk read from inflating $k$ across the cluster.
 - **Incomplete reconstructions:** Paths that do not reach both ends of the target length are reported with `confidence = 0.0` in CSV mode and emit a warning on `stderr` in plain `stdout` mode.
 - **I/O & parser safety:** Invalid CLI arguments, missing files, truncated files, or malformed headers (including huge read counts) exit cleanly with file and line diagnostics instead of panicking. Closed `stdout` pipes (e.g., piping to `head`) terminate cleanly without hanging.
 

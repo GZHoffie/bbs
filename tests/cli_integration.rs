@@ -301,3 +301,25 @@ fn plain_output_warns_on_stderr_when_confidence_is_zero() {
         stderr
     );
 }
+#[test]
+fn huge_target_length_does_not_oom() {
+    let seq = "ACGTCTGAAGCTTAGCGATCGTAGCTAACC";
+    let input = TempFile::new("huge_len.txt", &format!("===\n{seq}\n{seq}\n"));
+
+    let output = Command::new(bbs_bin())
+        .args([input.path_str(), "-l", "1000000000"])
+        .output()
+        .expect("failed to execute bbs");
+
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("did not reach both ends"),
+        "expected incomplete-path warning on stderr, got: {}",
+        stderr
+    );
+}

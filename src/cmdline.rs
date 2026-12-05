@@ -42,7 +42,7 @@ pub struct Cli {
     #[clap(short='t', help_heading = "ALGORITHM", help = "Number of threads for parallel cluster processing. Defaults to the number of logical CPUs.")]
     pub threads: Option<usize>,
 
-    #[clap(long = "k-pass-ratio", default_value_t = 0.9, help_heading = "ALGORITHM", help = "Fraction of eligible reads that must have unique k-mers when selecting k, in (0.0, 1.0]. Use 1.0 to require all reads. Note: at 0.9, clusters with fewer than 10 eligible reads still require all reads to pass.")]
+    #[clap(long = "k-pass-ratio", default_value_t = 1.0, help_heading = "ALGORITHM", help = "Fraction of eligible reads that must have unique k-mers when selecting k, in (0.0, 1.0]. Use 1.0 to require all reads. Note: at 0.9, clusters with fewer than 10 eligible reads still require all reads to pass.")]
     pub k_pass_ratio: f64,
 
     #[clap(long = "confidence-temp", default_value_t = std::f64::consts::LN_2, help_heading = "ALGORITHM", help = "Softmax temperature (natural-log scale) for confidence scoring. Defaults to ln(2) ~= 0.693147, matching exp() over log2 weights.")]
