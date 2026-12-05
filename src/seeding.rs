@@ -79,27 +79,25 @@ impl KMer {
         (nuc3 << 2) | (nuc2 << 1) | nuc1
     }
 
+    /// Stack-allocated next k-mers (A, C, G, T) with zero heap allocation.
+    #[inline]
+    pub fn next_kmers_array(&self) -> [KMer; 4] {
+        let mask = Self::mask(self.k);
+        let s1 = (self.seq1 << 1) & mask;
+        let s2 = (self.seq2 << 1) & mask;
+        let s3 = (self.seq3 << 1) & mask;
+        [
+            KMer { k: self.k, seq1: s1,     seq2: s2,     seq3: s3 }, // A
+            KMer { k: self.k, seq1: s1 | 1, seq2: s2,     seq3: s3 }, // C
+            KMer { k: self.k, seq1: s1,     seq2: s2 | 1, seq3: s3 }, // G
+            KMer { k: self.k, seq1: s1 | 1, seq2: s2 | 1, seq3: s3 }, // T
+        ]
+    }
+
     /// KMer objects that can be the next k-mer in the de Bruijn graph,
     /// by shifting the current k-mer and adding a new nucleotide at the end.
     pub fn next_kmers(&self) -> Vec<KMer> {
-        let mut next_kmers = Vec::with_capacity(4);
-        let mask = Self::mask(self.k);
-
-        // A, C, G, T
-        for nuc in 0..4u64 {
-            let nuc1 = nuc & 1;
-            let nuc2 = (nuc >> 1) & 1;
-            let nuc3 = (nuc >> 2) & 1;
-
-            next_kmers.push(KMer {
-                k: self.k,
-                seq1: ((self.seq1 << 1) | nuc1) & mask,
-                seq2: ((self.seq2 << 1) | nuc2) & mask,
-                seq3: ((self.seq3 << 1) | nuc3) & mask,
-            });
-        }
-
-        next_kmers
+        self.next_kmers_array().to_vec()
     }
 
     /// Return the next k-mers of self, including the '$' end marker when appropriate.
@@ -152,26 +150,24 @@ impl KMer {
         self.seq3 = ((self.seq3 << 1) | nuc3) & mask;
     }
 
-    pub fn prev_kmers(&self) -> Vec<KMer> {
-        let mut prev_kmers = Vec::with_capacity(4);
+    /// Stack-allocated previous k-mers (A, C, G, T) with zero heap allocation.
+    #[inline]
+    pub fn prev_kmers_array(&self) -> [KMer; 4] {
         let mask = Self::mask(self.k);
-        let shift = self.k - 1;
+        let top = 1u64 << (self.k - 1);
+        let s1 = (self.seq1 >> 1) & mask;
+        let s2 = (self.seq2 >> 1) & mask;
+        let s3 = (self.seq3 >> 1) & mask;
+        [
+            KMer { k: self.k, seq1: s1,       seq2: s2,       seq3: s3 }, // A
+            KMer { k: self.k, seq1: s1 | top, seq2: s2,       seq3: s3 }, // C
+            KMer { k: self.k, seq1: s1,       seq2: s2 | top, seq3: s3 }, // G
+            KMer { k: self.k, seq1: s1 | top, seq2: s2 | top, seq3: s3 }, // T
+        ]
+    }
 
-        // A, C, G, T
-        for nuc in 0..4u64 {
-            let nuc1 = nuc & 1;
-            let nuc2 = (nuc >> 1) & 1;
-            let nuc3 = (nuc >> 2) & 1;
-
-            prev_kmers.push(KMer {
-                k: self.k,
-                seq1: ((self.seq1 >> 1) | (nuc1 << shift)) & mask,
-                seq2: ((self.seq2 >> 1) | (nuc2 << shift)) & mask,
-                seq3: ((self.seq3 >> 1) | (nuc3 << shift)) & mask,
-            });
-        }
-
-        prev_kmers
+    pub fn prev_kmers(&self) -> Vec<KMer> {
+        self.prev_kmers_array().to_vec()
     }
 
     /// Same logic as next_kmers_at_end, in the reverse direction.

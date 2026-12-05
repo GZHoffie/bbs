@@ -1,11 +1,18 @@
-use std::collections::{HashMap, HashSet};
+use std::cmp::Ordering;
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::seeding::*;
 use crate::types::*;
 
 pub struct KMerProfile {
-    pub kmer_profile: HashMap<KMer, u64>,
-    pub kmer_set: HashSet<KMer>,
+    pub kmer_profile: FxHashMap<KMer, u64>,
+}
+
+#[derive(Clone, Copy)]
+struct BeamNode {
+    kmer: KMer,
+    parent: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -51,6 +58,7 @@ impl KMarkovChain {
     /// tiny/corrupted read does not force k all the way to k_max.
     fn select_k(&self, reads_vec: &[String]) -> usize {
         let mut passed: Vec<bool> = vec![false; reads_vec.len()];
+        let mut seen: FxHashSet<KMer> = FxHashSet::default();
         let mut k = self.k_min;
 
         while k < self.k_max {
@@ -73,7 +81,7 @@ impl KMarkovChain {
                 }
 
                 eligible_count += 1;
-                let mut seen: HashSet<KMer> = HashSet::with_capacity(kmer_vec_i.len());
+                seen.clear();
                 let mut is_unique = true;
                 for kmer in &kmer_vec_i {
                     if !seen.insert(*kmer) {
@@ -98,85 +106,178 @@ impl KMarkovChain {
     }
 
     pub fn learn(&self, k: usize, reads_vec: &[String]) -> KMerProfile {
-        let mut kmer_profile: HashMap<KMer, u64> = HashMap::new();
-        let mut kmer_set: HashSet<KMer> = HashSet::new();
+        let mut kmer_profile: FxHashMap<KMer, u64> = FxHashMap::default();
 
         for read in reads_vec.iter() {
             let kmer_vec = seq_to_kmer_vec(read, k, true);
-            for kmer in kmer_vec.iter() {
-                kmer_set.insert(*kmer);
-                *kmer_profile.entry(*kmer).or_insert(0) += 1;
+            for kmer in kmer_vec {
+                *kmer_profile.entry(kmer).or_insert(0) += 1;
             }
         }
 
-        KMerProfile {
-            kmer_profile,
-            kmer_set,
-        }
+        KMerProfile { kmer_profile }
     }
 
-    /* BEAM SEARCH UTILITIES */
+    /// Deterministic lexicographical comparison of two arena paths from root to leaf.
+    /// Only invoked on rare exact floating-point score ties.
+    fn cmp_arena_paths(arena: &[BeamNode], mut a: usize, mut b: usize) -> Ordering {
+        if a == b {
+            return Ordering::Equal;
+        }
+        let mut path_a = Vec::new();
+        let mut path_b = Vec::new();
+        loop {
+            path_a.push(arena[a].kmer);
+            match arena[a].parent {
+                Some(p) => a = p,
+                None => break,
+            }
+        }
+        loop {
+            path_b.push(arena[b].kmer);
+            match arena[b].parent {
+                Some(p) => b = p,
+                None => break,
+            }
+        }
+        path_a.iter().rev().cmp(path_b.iter().rev())
+    }
+
+    /// Expand one beam search step using the parent-pointer arena.
     fn beam_search_step(
         &self,
-        frontier: &[(Vec<KMer>, f64)],
+        frontier: &[(usize, f64)],
+        new_frontier: &mut Vec<(usize, f64)>,
+        arena: &mut Vec<BeamNode>,
         profile: &KMerProfile,
         forward: bool,
         next_base_end: bool,
         ending_kmer: KMer,
-    ) -> Vec<(Vec<KMer>, f64)> {
-        let mut new_frontier: Vec<(Vec<KMer>, f64)> = Vec::new();
+    ) {
+        new_frontier.clear();
+        let alpha = self.alpha;
+        let four_alpha = 4.0 * alpha;
 
-        for (kmer_vec, score) in frontier.iter() {
-            let current_kmer = *kmer_vec.last().unwrap();
-            let mut total_count: f64 = 0.0;
-
-            let next_kmers = if forward {
-                if next_base_end {
-                    current_kmer.next_kmers_at_end(ending_kmer)
+        if !next_base_end {
+            for &(node_idx, score) in frontier {
+                let current_kmer = arena[node_idx].kmer;
+                let neighbors = if forward {
+                    current_kmer.next_kmers_array()
                 } else {
-                    current_kmer.next_kmers()
-                }
-            } else if next_base_end {
-                current_kmer.prev_kmers_at_end(ending_kmer)
-            } else {
-                current_kmer.prev_kmers()
-            };
+                    current_kmer.prev_kmers_array()
+                };
 
-            let next_valid_kmers = if next_base_end {
-                if forward {
-                    vec![current_kmer.next_kmer_end()]
-                } else {
-                    vec![current_kmer.prev_kmer_end()]
+                let mut counts = [0u64; 4];
+                let mut total_count = 0.0f64;
+                for (i, kmer) in neighbors.iter().enumerate() {
+                    if let Some(&c) = profile.kmer_profile.get(kmer) {
+                        counts[i] = c;
+                        total_count += c as f64;
+                    }
                 }
-            } else {
-                next_kmers.clone()
-            };
 
-            for next_kmer in &next_kmers {
-                if let Some(&count) = profile.kmer_profile.get(next_kmer) {
-                    total_count += count as f64;
+                let denom = total_count + four_alpha;
+                for i in 0..4 {
+                    if counts[i] > 0 {
+                        let new_score = score + ((counts[i] as f64 + alpha) / denom).log2();
+                        let child_idx = arena.len();
+                        arena.push(BeamNode {
+                            kmer: neighbors[i],
+                            parent: Some(node_idx),
+                        });
+                        new_frontier.push((child_idx, new_score));
+                    }
                 }
             }
+        } else {
+            for &(node_idx, score) in frontier {
+                let current_kmer = arena[node_idx].kmer;
+                let end_kmer = if forward {
+                    current_kmer.next_kmer_end()
+                } else {
+                    current_kmer.prev_kmer_end()
+                };
 
-            for next_kmer in &next_valid_kmers {
-                if let Some(&raw_count) = profile.kmer_profile.get(next_kmer) {
-                    let count = raw_count as f64;
-                    if count > 0.0 {
-                        let new_score = score
-                            + ((count + self.alpha) / (total_count + 4.0 * self.alpha)).log2();
-                        let mut kmer_vec_new = kmer_vec.clone();
-                        kmer_vec_new.push(*next_kmer);
-                        new_frontier.push((kmer_vec_new, new_score));
+                let end_count = profile.kmer_profile.get(&end_kmer).copied().unwrap_or(0);
+                if end_count == 0 {
+                    continue;
+                }
+
+                let mut total_count = 0.0f64;
+                if current_kmer != ending_kmer {
+                    let already_ending = if forward {
+                        current_kmer.last_nuc_as_u64() == END_MARKER as u64
+                    } else {
+                        current_kmer.first_nuc_as_u64() == END_MARKER as u64
+                    };
+                    total_count += end_count as f64;
+                    if !already_ending {
+                        let acgt = if forward {
+                            current_kmer.next_kmers_array()
+                        } else {
+                            current_kmer.prev_kmers_array()
+                        };
+                        for kmer in &acgt {
+                            if let Some(&c) = profile.kmer_profile.get(kmer) {
+                                total_count += c as f64;
+                            }
+                        }
+                    }
+                }
+
+                let new_score =
+                    score + ((end_count as f64 + alpha) / (total_count + four_alpha)).log2();
+                let child_idx = arena.len();
+                arena.push(BeamNode {
+                    kmer: end_kmer,
+                    parent: Some(node_idx),
+                });
+                new_frontier.push((child_idx, new_score));
+            }
+        }
+
+        new_frontier.sort_unstable_by(|a, b| {
+            b.1.total_cmp(&a.1)
+                .then_with(|| Self::cmp_arena_paths(arena, a.0, b.0))
+        });
+        new_frontier.truncate(self.b);
+    }
+
+    fn arena_path_to_sequence(arena: &[BeamNode], mut node_idx: usize, forward: bool) -> String {
+        let mut bytes: Vec<u8> = Vec::new();
+        if forward {
+            loop {
+                let node = arena[node_idx];
+                match node.parent {
+                    Some(p) => {
+                        bytes.push(SEQ_TO_BYTE[node.kmer.last_nuc_as_u64() as usize]);
+                        node_idx = p;
+                    }
+                    None => {
+                        let root_str = node.kmer.to_string();
+                        bytes.extend(root_str.as_bytes().iter().rev().copied());
+                        break;
+                    }
+                }
+            }
+            bytes.reverse();
+        } else {
+            loop {
+                let node = arena[node_idx];
+                match node.parent {
+                    Some(p) => {
+                        bytes.push(SEQ_TO_BYTE[node.kmer.first_nuc_as_u64() as usize]);
+                        node_idx = p;
+                    }
+                    None => {
+                        let root_str = node.kmer.to_string();
+                        bytes.extend_from_slice(root_str.as_bytes());
+                        break;
                     }
                 }
             }
         }
-
-        // Sort once per step with deterministic tie-breaking by k-mer path.
-        new_frontier.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        new_frontier.truncate(self.b);
-
-        new_frontier
+        String::from_utf8(bytes).expect("SEQ_TO_BYTE always yields valid ASCII")
     }
 
     /// Returns `(sequence_scores, reached_end)`.
@@ -188,16 +289,26 @@ impl KMarkovChain {
         profile: &KMerProfile,
         target_length: usize,
         forward: bool,
-    ) -> (HashMap<String, f64>, bool) {
+    ) -> (FxHashMap<String, f64>, bool) {
         let init_kmer = KMer::from_str(k, &"$".repeat(k));
         let goal_kmer = init_kmer;
-        let mut frontier: Vec<(Vec<KMer>, f64)> = vec![(vec![init_kmer], 0.0)];
+
+        let total_steps = target_length + k;
+        let mut arena: Vec<BeamNode> = Vec::with_capacity(self.b * total_steps + 1);
+        arena.push(BeamNode {
+            kmer: init_kmer,
+            parent: None,
+        });
+
+        let mut frontier: Vec<(usize, f64)> = Vec::with_capacity(self.b);
+        frontier.push((0, 0.0));
+        let mut new_frontier: Vec<(usize, f64)> = Vec::with_capacity(self.b * 4);
 
         if self.debug {
-            for (kmer_vec, score) in frontier.iter() {
+            for &(node_idx, score) in &frontier {
                 println!(
                     "  Kmer vec: {}, score: {}",
-                    self.path_to_sequence(kmer_vec, forward),
+                    Self::arena_path_to_sequence(&arena, node_idx, forward),
                     score
                 );
             }
@@ -206,22 +317,24 @@ impl KMarkovChain {
         let mut completed = true;
         let mut made_progress = false;
 
-        for step in 1..=target_length + k {
+        for step in 1..=total_steps {
             if self.debug {
                 println!("Step {}: ", step);
             }
-            let new_frontier = self.beam_search_step(
+            self.beam_search_step(
                 &frontier,
+                &mut new_frontier,
+                &mut arena,
                 profile,
                 forward,
                 step > target_length,
                 goal_kmer,
             );
             if self.debug {
-                for (kmer_vec, score) in new_frontier.iter() {
+                for &(node_idx, score) in &new_frontier {
                     println!(
                         "  Kmer vec: {}, score: {}",
-                        self.path_to_sequence(kmer_vec, forward),
+                        Self::arena_path_to_sequence(&arena, node_idx, forward),
                         score
                     );
                 }
@@ -231,33 +344,32 @@ impl KMarkovChain {
                 break;
             }
             made_progress = true;
-            frontier = new_frontier;
+            std::mem::swap(&mut frontier, &mut new_frontier);
         }
 
-        // Failed on step 1: never extended beyond the initial sentinel k-mer.
         if !made_progress {
-            return (HashMap::new(), false);
+            return (FxHashMap::default(), false);
         }
 
         let reached_end = completed
             && frontier
                 .iter()
-                .any(|(kmer_vec, _)| kmer_vec.last() == Some(&goal_kmer));
+                .any(|&(node_idx, _)| arena[node_idx].kmer == goal_kmer);
 
-        let mut sequence_scores: HashMap<String, f64> = HashMap::new();
-        for (kmer_vec, score) in frontier.iter() {
-            if reached_end && kmer_vec.last() != Some(&goal_kmer) {
+        let mut sequence_scores: FxHashMap<String, f64> = FxHashMap::default();
+        for &(node_idx, score) in &frontier {
+            if reached_end && arena[node_idx].kmer != goal_kmer {
                 continue;
             }
-            let sequence = self.path_to_sequence(kmer_vec, forward);
+            let sequence = Self::arena_path_to_sequence(&arena, node_idx, forward);
             sequence_scores
                 .entry(sequence)
                 .and_modify(|current_score| {
-                    if *score > *current_score {
-                        *current_score = *score;
+                    if score > *current_score {
+                        *current_score = score;
                     }
                 })
-                .or_insert(*score);
+                .or_insert(score);
         }
 
         (sequence_scores, reached_end)
@@ -269,19 +381,21 @@ impl KMarkovChain {
         }
 
         if forward {
-            let mut sequence: String = kmer_vec[0].to_string();
+            let mut sequence = String::with_capacity(kmer_vec[0].to_string().len() + kmer_vec.len() - 1);
+            sequence.push_str(&kmer_vec[0].to_string());
             for kmer in &kmer_vec[1..] {
                 let base = kmer.last_nuc_as_u64();
                 sequence.push(SEQ_TO_BYTE[base as usize] as char);
             }
             sequence
         } else {
-            let mut sequence: String = kmer_vec[0].to_string();
-            for kmer in &kmer_vec[1..] {
+            let mut bytes: Vec<u8> = Vec::with_capacity(kmer_vec.len() * 2);
+            for kmer in kmer_vec[1..].iter().rev() {
                 let base = kmer.first_nuc_as_u64();
-                sequence.insert(0, SEQ_TO_BYTE[base as usize] as char);
+                bytes.push(SEQ_TO_BYTE[base as usize]);
             }
-            sequence
+            bytes.extend_from_slice(kmer_vec[0].to_string().as_bytes());
+            String::from_utf8(bytes).expect("SEQ_TO_BYTE always yields valid ASCII")
         }
     }
 
@@ -322,7 +436,6 @@ impl KMarkovChain {
                     }
                     (merged, true)
                 }
-                // Never let an incomplete dead-end path outscore a complete path.
                 (true, false) => (fwd_scores, true),
                 (false, true) => (bwd_scores, true),
                 (false, false) => {
@@ -348,7 +461,6 @@ impl KMarkovChain {
             return (String::new(), chosen_k, 0.0, 0.0);
         }
 
-        // Deterministic selection: highest score wins, ties broken by lexicographically smallest sequence.
         let (raw_seq, best_score) = joint_scores
             .iter()
             .max_by(|a, b| a.1.total_cmp(b.1).then_with(|| b.0.cmp(a.0)))
@@ -357,7 +469,6 @@ impl KMarkovChain {
 
         let seq = raw_seq.trim_matches('$').to_string();
 
-        // Report confidence 0.0 if reconstruction failed to reach both ends or produced an empty sequence.
         let confidence = if !reached_both_ends || seq.is_empty() {
             0.0
         } else {
