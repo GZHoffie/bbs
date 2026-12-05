@@ -213,13 +213,15 @@ fn run_pipeline(
         }
     }
 
-    if !broken_pipe && write_err.is_none() && csv_writer.is_none() {
-        if let Err(e) = stdout_writer.flush() {
-            if e.kind() == io::ErrorKind::BrokenPipe {
-                broken_pipe = true;
-            } else {
-                write_err = Some(format!("Failed to flush stdout: {}", e));
-            }
+    if !broken_pipe
+        && write_err.is_none()
+        && csv_writer.is_none()
+        && let Err(e) = stdout_writer.flush()
+    {
+        if e.kind() == io::ErrorKind::BrokenPipe {
+            broken_pipe = true;
+        } else {
+            write_err = Some(format!("Failed to flush stdout: {}", e));
         }
     }
 

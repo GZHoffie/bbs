@@ -15,6 +15,12 @@ struct BeamNode {
     parent: Option<usize>,
 }
 
+struct BeamState {
+    arena: Vec<BeamNode>,
+    frontier: Vec<(usize, f64)>,
+    new_frontier: Vec<(usize, f64)>,
+}
+
 #[derive(Clone)]
 pub struct KMarkovChain {
     // Range of k
@@ -172,20 +178,23 @@ impl KMarkovChain {
     /// Expand one beam search step using the parent-pointer arena.
     fn beam_search_step(
         &self,
-        frontier: &[(usize, f64)],
-        new_frontier: &mut Vec<(usize, f64)>,
-        arena: &mut Vec<BeamNode>,
+        state: &mut BeamState,
         profile: &KMerProfile,
         forward: bool,
         next_base_end: bool,
         ending_kmer: KMer,
     ) {
+        let BeamState {
+            arena,
+            frontier,
+            new_frontier,
+        } = state;
         new_frontier.clear();
         let alpha = self.alpha;
         let four_alpha = 4.0 * alpha;
 
         if !next_base_end {
-            for &(node_idx, score) in frontier {
+            for &(node_idx, score) in frontier.iter() {
                 let current_kmer = arena[node_idx].kmer;
                 let neighbors = if forward {
                     current_kmer.next_kmers_array()
@@ -216,7 +225,7 @@ impl KMarkovChain {
                 }
             }
         } else {
-            for &(node_idx, score) in frontier {
+            for &(node_idx, score) in frontier.iter() {
                 let current_kmer = arena[node_idx].kmer;
                 let end_kmer = if forward {
                     current_kmer.next_kmer_end()
@@ -328,13 +337,19 @@ impl KMarkovChain {
 
         let mut frontier: Vec<(usize, f64)> = Vec::with_capacity(self.b);
         frontier.push((0, 0.0));
-        let mut new_frontier: Vec<(usize, f64)> = Vec::with_capacity(self.b * 4);
+        let new_frontier: Vec<(usize, f64)> = Vec::with_capacity(self.b * 4);
+
+        let mut state = BeamState {
+            arena,
+            frontier,
+            new_frontier,
+        };
 
         if self.debug {
-            for &(node_idx, score) in &frontier {
+            for &(node_idx, score) in &state.frontier {
                 println!(
                     "  Kmer vec: {}, score: {}",
-                    Self::arena_path_to_sequence(&arena, node_idx, forward),
+                    Self::arena_path_to_sequence(&state.arena, node_idx, forward),
                     score
                 );
             }
@@ -348,29 +363,27 @@ impl KMarkovChain {
                 println!("Step {}: ", step);
             }
             self.beam_search_step(
-                &frontier,
-                &mut new_frontier,
-                &mut arena,
+                &mut state,
                 profile,
                 forward,
                 step > target_length,
                 goal_kmer,
             );
             if self.debug {
-                for &(node_idx, score) in &new_frontier {
+                for &(node_idx, score) in &state.new_frontier {
                     println!(
                         "  Kmer vec: {}, score: {}",
-                        Self::arena_path_to_sequence(&arena, node_idx, forward),
+                        Self::arena_path_to_sequence(&state.arena, node_idx, forward),
                         score
                     );
                 }
             }
-            if new_frontier.is_empty() {
+            if state.new_frontier.is_empty() {
                 completed = false;
                 break;
             }
             made_progress = true;
-            std::mem::swap(&mut frontier, &mut new_frontier);
+            std::mem::swap(&mut state.frontier, &mut state.new_frontier);
         }
 
         if !made_progress {
@@ -378,16 +391,17 @@ impl KMarkovChain {
         }
 
         let reached_end = completed
-            && frontier
+            && state
+                .frontier
                 .iter()
-                .any(|&(node_idx, _)| arena[node_idx].kmer == goal_kmer);
+                .any(|&(node_idx, _)| state.arena[node_idx].kmer == goal_kmer);
 
         let mut sequence_scores: FxHashMap<String, f64> = FxHashMap::default();
-        for &(node_idx, score) in &frontier {
-            if reached_end && arena[node_idx].kmer != goal_kmer {
+        for &(node_idx, score) in &state.frontier {
+            if reached_end && state.arena[node_idx].kmer != goal_kmer {
                 continue;
             }
-            let sequence = Self::arena_path_to_sequence(&arena, node_idx, forward);
+            let sequence = Self::arena_path_to_sequence(&state.arena, node_idx, forward);
             sequence_scores
                 .entry(sequence)
                 .and_modify(|current_score| {

@@ -1,4 +1,5 @@
 use crate::types::*;
+use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Copy)]
 pub struct KMer {
@@ -198,17 +199,21 @@ impl KMer {
         }
     }
 
-    /// Convert the KMer object back to a string representation.
-    pub fn to_string(&self) -> String {
-        let mut kmer_str = String::with_capacity(self.k);
-        for i in (0..self.k).rev() {
-            let nuc1 = (self.seq1 >> i) & 1;
-            let nuc2 = (self.seq2 >> i) & 1;
-            let nuc3 = (self.seq3 >> i) & 1;
+    
+}
+impl fmt::Display for KMer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut buf = [0u8; 64];
+        for (idx, slot) in buf[..self.k].iter_mut().enumerate() {
+            let shift = self.k - 1 - idx;
+            let nuc1 = (self.seq1 >> shift) & 1;
+            let nuc2 = (self.seq2 >> shift) & 1;
+            let nuc3 = (self.seq3 >> shift) & 1;
             let nuc = (nuc3 << 2) | (nuc2 << 1) | nuc1;
-            kmer_str.push(SEQ_TO_BYTE[nuc as usize] as char);
+            *slot = SEQ_TO_BYTE[nuc as usize];
         }
-        kmer_str
+        let s = std::str::from_utf8(&buf[..self.k]).expect("SEQ_TO_BYTE always yields valid ASCII");
+        f.write_str(s)
     }
 }
 

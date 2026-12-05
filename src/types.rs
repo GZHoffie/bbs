@@ -62,4 +62,4 @@ pub const BYTE_TO_SEQ: [u8; 256] = {
     arr
 };
 
-pub const SEQ_TO_BYTE: [u8; 5] = [b'A', b'C', b'G', b'T', b'$'];
+pub const SEQ_TO_BYTE: [u8; 5] = *b"ACGT$";
