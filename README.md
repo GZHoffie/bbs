@@ -95,7 +95,7 @@ read_id,reconstruction_result,k,path_weight,confidence
 | `-K <K_MAX>` | `62` | Maximum state length $k$ in `1..=62` (must be $\ge$ `-k`). |
 | `--k-pass-ratio <R>` | `1.0` | Fraction of eligible reads required to have unique $k$-mers during $k$ selection, in `(0.0, 1.0]`. Use `1.0` to require all eligible reads. At `0.9`, clusters with fewer than 10 eligible reads still require all reads to pass. |
 | `-b <WIDTH>` | `20` | Beam width used in beam search (must be $\ge 1$). |
-| `-a <ALPHA>` | `1.0` | Laplace smoothing pseudo-count ($\ge 0.0$). |
+| `-a <ALPHA>` | `3.0` | Laplace smoothing pseudo-count ($\ge 0.0$). |
 | `-S` | `false` | Use single-sided beam search instead of bidirectional search. |
 | `--confidence-temp <T>` | `ln(2)` ($\approx 0.693147$) | Softmax temperature (natural-log scale) for confidence scoring. At the default `ln(2)`, softmax applies `exp()` directly over $\log_2$ path weights. |
 | `-t <THREADS>` | logical CPUs | Number of worker threads for parallel cluster processing (must be $\ge 1$). |

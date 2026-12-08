@@ -12,7 +12,7 @@ pub struct Cli {
     #[clap(short='K', default_value_t = 62, help_heading = "ALGORITHM", help = "Maximum value of k (state length; graph transitions use (k+1)-mers). Must be in 1..=62.")]
     pub k_max: u8,
 
-    #[clap(short, default_value_t = 1.0, help_heading = "ALGORITHM", help = "Value of alpha for smoothing.")]
+    #[clap(short, default_value_t = 3.0, help_heading = "ALGORITHM", help = "Value of alpha for smoothing.")]
     pub alpha: f64,
 
     #[clap(short, default_value_t = 20, help_heading = "ALGORITHM", help = "Beam width used in beam search.")]
